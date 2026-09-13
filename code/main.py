@@ -53,8 +53,21 @@ def main():
             filled_count += 1
     print(f"  Filled {filled_count} blank event amounts from images")
 
-    # Phase 3-8 placeholders
-    print("\n[Phase 3-8] Not implemented yet in this phase")
+    # Phase 3: Parse message effects (cached)
+    print("\n[Phase 3] Parsing message effects...")
+    from code.message_parser import parse_all_messages
+
+    message_effects = parse_all_messages(llm_client)
+    total_effects = sum(len(v) for v in message_effects.values())
+    relevant = sum(
+        1 for effects in message_effects.values()
+        for e in effects
+        if e["effect_type"] != "no_relevant_effect"
+    )
+    print(f"  Parsed {total_effects} effects for {len(message_effects)} users ({relevant} relevant)")
+
+    # Phase 4-8 placeholders
+    print("\n[Phase 4-8] Not implemented yet in this phase")
 
     elapsed = time.time() - start_time
     print(f"\nDone in {elapsed:.1f}s")

@@ -79,46 +79,42 @@ class LLMClient:
             
         raise Exception("No available LLM provider for vision extraction.")
 
+
     def text_generate(self, prompt: str, system: str = "") -> str:
-        # Try Google first
+        import time
         if self.google_client:
-            try:
-                from google.genai import types
-                config = types.GenerateContentConfig(
-                    system_instruction=system if system else None,
-                )
-                response = self.google_client.models.generate_content(
-                    model=TEXT_MODEL,
-                    contents=prompt,
-                    config=config,
-                )
-                if hasattr(response, "usage_metadata") and response.usage_metadata:
-                    self._track_tokens(
-                        response.usage_metadata.prompt_token_count or 0,
-                        response.usage_metadata.candidates_token_count or 0,
+            retries = 10
+            for attempt in range(retries):
+                try:
+                    from google.genai import types
+                    config = types.GenerateContentConfig(
+                        system_instruction=system if system else None,
                     )
-                return response.text
-            except Exception as e:
-                print(f"    [Google API Error] {e} - Falling back to Groq...")
-
-        # Fallback to Groq
-        if self.groq_client:
-            msgs = []
-            if system:
-                msgs.append({"role": "system", "content": system})
-            msgs.append({"role": "user", "content": prompt})
-            
-            response = self.groq_client.chat.completions.create(
-                model=os.getenv("GROQ_TEXT_MODEL", "llama3-70b-8192"),
-                messages=msgs,
-                max_tokens=1000,
-            )
-            if response.usage:
-                self._track_tokens(response.usage.prompt_tokens, response.usage.completion_tokens)
-            return response.choices[0].message.content
-
+                    response = self.google_client.models.generate_content(
+                        model=TEXT_MODEL,
+                        contents=prompt,
+                        config=config,
+                    )
+                    if hasattr(response, "usage_metadata") and response.usage_metadata:
+                        self._track_tokens(
+                            response.usage_metadata.prompt_token_count or 0,
+                            response.usage_metadata.candidates_token_count or 0,
+                        )
+                    time.sleep(4.5)
+                    return response.text
+                except Exception as e:
+                    err_str = str(e)
+                    if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
+                        delay = 15.0
+                        match = __import__('re').search(r'retry in ([0-9.]+)s', err_str)
+                        if match:
+                            delay = float(match.group(1)) + 1
+                        print(f"    [Google Rate Limit] Sleeping {delay:.1f}s... (Attempt {attempt+1}/{retries})")
+                        time.sleep(delay)
+                    else:
+                        print(f"    [Google API Error] {e} - Falling back to Groq...")
+                        break
         raise Exception("No available LLM provider for text generation.")
-
     def get_usage_report(self) -> dict:
         return {
             "provider": self.provider,
