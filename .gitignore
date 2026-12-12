@@ -1,0 +1,15 @@
+# Python & test caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Secrets & environment
+.env
+
+# Submission & trace artifacts (per AGENTS.md / SUBMISSION.md)
+log.txt
+*.zip
+output.csv
+submission-stage/
