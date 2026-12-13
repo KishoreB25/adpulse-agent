@@ -1,0 +1,4 @@
+variant,total,passed,failed,with_creative_recs,with_comparisons,elapsed_sec
+deterministic_rules,37,37,0,0,0,0.033
+llm_assisted_planner,37,37,0,0,0,7.241
+hybrid_visual_experiment,37,37,0,34,36,6.902
