@@ -54,8 +54,9 @@ def test_net_value_with_outcome_value_and_incentive():
     assert m.primary.value == 300.0  # 10 * (42 - 2) - 100
 
 
-def test_net_value_unit_count_fallback_when_no_outcome_value():
+def test_net_value_missing_economics_is_unavailable_usd_never_count():
     b = _make_net_value_bundle(outcome_val=None, incentive_cost=None, outcomes=14, spend=60.0)
     m = compute_candidate_metrics(b, "s1", "ad1")
-    assert m.primary.unit == "count"
-    assert m.primary.value == 14.0
+    assert m.primary.unit == "USD"
+    assert m.primary.value is None
+    assert m.primary.status == DataStatus.UNAVAILABLE
