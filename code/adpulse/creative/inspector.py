@@ -10,6 +10,7 @@ from typing import Optional
 
 from adpulse.creative.media_loader import MediaAsset
 from adpulse.llm.client import LLMClient
+from adpulse.llm.security import build_delimited_prompt, validate_llm_output
 
 
 @dataclass(frozen=True)
@@ -80,20 +81,22 @@ class VisualInspector:
                 f"({asset.size_bytes} bytes) for {asset.ad_id}."
             )
             if self._llm.enable_llm:
-                prompt = (
-                    f"Describe only clearly visible creative details in {asset.relative_path} "
-                    f"relevant to: {question_context}. Keep it concise."
+                prompt = build_delimited_prompt(
+                    f"Describe only clearly visible creative details in {asset.relative_path}. Keep it concise.",
+                    "question_context",
+                    question_context,
                 )
                 if asset.media_type == "image" and asset.size_bytes <= 4 * 1024 * 1024:
                     try:
                         img_bytes = asset.resolved_path.read_bytes()
                         ext = asset.resolved_path.suffix.lower()
                         mime = "image/png" if ext == ".png" else ("image/webp" if ext == ".webp" else "image/jpeg")
-                        summary = self._llm.generate_with_image(prompt, img_bytes, mime, fallback)
+                        raw_summary = self._llm.generate_with_image(prompt, img_bytes, mime, fallback)
                     except OSError:
-                        summary = fallback
+                        raw_summary = fallback
                 else:
-                    summary = self._llm.generate_text(prompt, fallback)
+                    raw_summary = self._llm.generate_text(prompt, fallback)
+                summary = validate_llm_output(raw_summary, fallback)
             else:
                 summary = fallback
 
