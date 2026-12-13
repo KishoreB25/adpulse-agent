@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Optional
 
 from adpulse.domain.models import DataStatus, EvidenceBundle, MarketingRequest
+from adpulse.metrics.economics import (
+    ContributionTerm,
+    is_full_budget_reservation_request,
+    resolve_ad_contribution,
+)
 
 
 @dataclass(frozen=True)
@@ -90,7 +96,8 @@ def compute_candidate_metrics(
         outcomes_status = DataStatus.CONFIRMED
         qualifying_outcomes = sum(int(o.count) for o in matched_outcomes if o.count is not None)
 
-    primary = _compute_primary(req, spend_usd, qualifying_outcomes, outcomes_status)
+    contrib = resolve_ad_contribution(bundle, scope_id, ad_id) if req.objective == "net_value" else None
+    primary = _compute_primary(bundle, scope_id, ad_id, spend_usd, qualifying_outcomes, outcomes_status, contrib)
 
     matched_sec = [
         s
@@ -99,10 +106,12 @@ def compute_candidate_metrics(
     ]
     secondary = _compute_secondary(req, matched_sec)
 
+    extra_src = (contrib.source_id,) if contrib is not None else ()
     source_ids = (
         *deliv_ids,
         *(o.report_id for o in matched_outcomes),
         *(s.report_id for s in matched_sec),
+        *extra_src,
     )
 
     return CandidateMetrics(
@@ -120,12 +129,27 @@ def compute_candidate_metrics(
     )
 
 
+def _reservation_price_usd(bundle: EvidenceBundle, scope_id: str, ad_id: str) -> float:
+    price = bundle.request.budget_usd
+    for s in bundle.case_scopes:
+        if s.scope_id == scope_id and s.max_spend_usd is not None and s.max_spend_usd > 0:
+            price = min(price, s.max_spend_usd)
+    for lim in bundle.ad_limits:
+        if lim.scope_id == scope_id and lim.ad_id == ad_id and lim.max_spend_usd is not None and lim.max_spend_usd > 0:
+            price = min(price, lim.max_spend_usd)
+    return price
+
+
 def _compute_primary(
-    req: MarketingRequest,
+    bundle: EvidenceBundle,
+    scope_id: str,
+    ad_id: str,
     spend_usd: float,
     qualifying_outcomes: Optional[int],
     outcomes_status: DataStatus,
+    contrib: Optional[ContributionTerm] = None,
 ) -> MetricResult:
+    req = bundle.request
     obj = req.objective
     if obj == "cost_per_outcome":
         if outcomes_status != DataStatus.CONFIRMED or qualifying_outcomes is None:
@@ -140,15 +164,22 @@ def _compute_primary(
         )
 
     if obj == "net_value":
-        unit = "USD" if req.outcome_value_usd is not None else "count"
+        if contrib is None:
+            return MetricResult(name=obj, value=None, unit="USD", status=DataStatus.UNAVAILABLE)
         if outcomes_status != DataStatus.CONFIRMED or qualifying_outcomes is None:
-            return MetricResult(name=obj, value=None, unit=unit, status=outcomes_status)
-        if req.outcome_value_usd is not None:
-            net_unit_val = req.outcome_value_usd - (req.incentive_cost_usd or 0.0)
-            val = round(qualifying_outcomes * net_unit_val - spend_usd, 4)
-        else:
-            val = float(qualifying_outcomes)
-        return MetricResult(name=obj, value=val, unit=unit, status=DataStatus.CONFIRMED)
+            return MetricResult(name=obj, value=None, unit="USD", status=outcomes_status)
+
+        net_unit_val = contrib.amount_usd - (req.incentive_cost_usd or 0.0)
+        if is_full_budget_reservation_request(req.question):
+            if spend_usd <= 0:
+                return MetricResult(name=obj, value=None, unit="USD", status=DataStatus.UNAVAILABLE)
+            res_price = _reservation_price_usd(bundle, scope_id, ad_id)
+            projected_outcomes = math.floor(res_price * (qualifying_outcomes / spend_usd))
+            val = round(projected_outcomes * net_unit_val - res_price, 2)
+            return MetricResult(name=obj, value=val, unit="USD", status=DataStatus.PROJECTED)
+
+        val = round(qualifying_outcomes * net_unit_val - spend_usd, 4)
+        return MetricResult(name=obj, value=val, unit="USD", status=DataStatus.CONFIRMED)
 
     if obj == "max_confirmed_outcomes":
         if outcomes_status != DataStatus.CONFIRMED or qualifying_outcomes is None:

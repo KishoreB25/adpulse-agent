@@ -13,6 +13,7 @@ from adpulse.domain.models import EvidenceBundle, EvidenceRef
 from adpulse.experiments.ab_analyzer import analyze_ab_tests
 from adpulse.experiments.test_proposer import propose_followup_tests
 from adpulse.llm.client import LLMClient
+from adpulse.llm.security import build_delimited_prompt, validate_llm_output
 from adpulse.optimizer.allocator import CandidateEvaluation, optimize_allocations
 
 
@@ -189,10 +190,11 @@ class DecisionPlanner:
     def _maybe_refine_rationale(self, bundle: EvidenceBundle, opt, fallback: str) -> str:
         if not self._llm.enable_llm:
             return fallback
-        prompt = (
+        instruction = (
             f"Summarize this validated marketing budget decision in 2-3 concise sentences. "
             f"Do NOT change any numbers or invent claims.\n"
-            f"Question: {bundle.request.question}\n"
             f"Validated summary: {fallback}"
         )
-        return self._llm.generate_text(prompt, fallback)
+        prompt = build_delimited_prompt(instruction, "request_question", bundle.request.question)
+        raw = self._llm.generate_text(prompt, fallback)
+        return validate_llm_output(raw, fallback)
