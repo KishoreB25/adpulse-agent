@@ -33,11 +33,10 @@ def get_metric_spec(request: MarketingRequest) -> MetricSpec:
             uses_incentive_cost=False,
         )
     if obj == "net_value":
-        unit = "USD" if request.outcome_value_usd is not None else "count"
         return MetricSpec(
             objective=obj,
             direction=MetricDirection.MAXIMIZE,
-            unit=unit,
+            unit="USD",
             uses_incentive_cost=request.incentive_cost_usd is not None,
         )
     if obj == "max_confirmed_outcomes":

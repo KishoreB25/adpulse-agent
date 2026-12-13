@@ -9,6 +9,7 @@ from adpulse.constraints.eligibility import EligibilityResult, check_candidate_e
 from adpulse.constraints.validator import AllocationItem
 from adpulse.domain.models import DataStatus, EvidenceBundle
 from adpulse.metrics.calculator import CandidateMetrics, compute_all_candidates
+from adpulse.metrics.economics import is_full_budget_reservation_request
 from adpulse.metrics.registry import MetricDirection, get_metric_spec
 
 
@@ -28,13 +29,17 @@ class OptimizationResult:
     unallocated_reason: str
 
 
-def _rank_key(ev: CandidateEvaluation, direction: MetricDirection, objective: str) -> tuple:
+def _rank_key(
+    ev: CandidateEvaluation,
+    direction: MetricDirection,
+    objective: str,
+    is_reservation: bool = False,
+) -> tuple:
     val = ev.metrics.primary.value
     assert val is not None
     if direction == MetricDirection.MINIMIZE:
         return (val, ev.metrics.scope_id, ev.metrics.ad_id)
-    # Maximize: for net_value in USD, prefer higher net value per dollar spent if positive, else raw value
-    if objective == "net_value" and ev.metrics.spend_usd > 0:
+    if objective == "net_value" and not is_reservation and ev.metrics.spend_usd > 0:
         roi = val / ev.metrics.spend_usd
         return (-roi, -val, ev.metrics.scope_id, ev.metrics.ad_id)
     return (-val, ev.metrics.scope_id, ev.metrics.ad_id)
@@ -44,6 +49,7 @@ def optimize_allocations(bundle: EvidenceBundle) -> OptimizationResult:
     """Evaluate all case-scope candidates and allocate budget to qualified ones under caps."""
     req = bundle.request
     spec = get_metric_spec(req)
+    is_reservation = is_full_budget_reservation_request(req.question)
     all_metrics = compute_all_candidates(bundle)
 
     evaluations: list[CandidateEvaluation] = []
@@ -53,7 +59,8 @@ def optimize_allocations(bundle: EvidenceBundle) -> OptimizationResult:
         elig = check_candidate_eligibility(bundle, m.scope_id, m.ad_id)
         reasons: list[str] = list(elig.reasons)
 
-        if m.primary.status != DataStatus.CONFIRMED or m.primary.value is None:
+        allowed_statuses = (DataStatus.CONFIRMED, DataStatus.PROJECTED) if is_reservation else (DataStatus.CONFIRMED,)
+        if m.primary.status not in allowed_statuses or m.primary.value is None:
             reasons.append(f"Primary metric {m.primary.name} is {m.primary.status.value}")
         elif req.objective == "net_value" and spec.unit == "USD" and m.primary.value <= 0:
             reasons.append(f"Net value is non-positive (${m.primary.value})")
@@ -80,7 +87,7 @@ def optimize_allocations(bundle: EvidenceBundle) -> OptimizationResult:
         if is_qualified:
             qualified_list.append(ev)
 
-    qualified_list.sort(key=lambda e: _rank_key(e, spec.direction, req.objective))
+    qualified_list.sort(key=lambda e: _rank_key(e, spec.direction, req.objective, is_reservation))
 
     remaining = round(req.budget_usd, 4)
     allocations: list[AllocationItem] = []
@@ -101,6 +108,8 @@ def optimize_allocations(bundle: EvidenceBundle) -> OptimizationResult:
             )
         )
         remaining = round(remaining - alloc_amt, 4)
+        if is_reservation:
+            break
 
     unallocated = round(max(0.0, req.budget_usd - sum(a.allocation_usd for a in allocations)), 2)
 
