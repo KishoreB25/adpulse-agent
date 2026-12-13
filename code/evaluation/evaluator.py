@@ -109,7 +109,15 @@ def evaluate_row(row: dict[str, str], bundle: EvidenceBundle) -> CaseEvaluation:
         scope_id = (dm.get("scope") or {}).get("scope_id")
         if ad_id and scope_id:
             recomp = compute_candidate_metrics(bundle, scope_id, ad_id)
-            p_reported = (dm.get("primary") or {}).get("value")
+            p_obj = dm.get("primary") or {}
+            p_reported = p_obj.get("value")
+            p_unit = p_obj.get("unit")
+            expected_unit = "USD" if req.objective in ("cost_per_outcome", "net_value") else "count"
+            if p_unit != expected_unit:
+                violations.append(
+                    f"UNIT_MISMATCH: {ad_id}@{scope_id} unit={p_unit} != {expected_unit}"
+                )
+                reasoning_ok = False
             if recomp.primary.value != p_reported:
                 violations.append(
                     f"METRIC_MISMATCH: {ad_id}@{scope_id} primary={p_reported} != {recomp.primary.value}"

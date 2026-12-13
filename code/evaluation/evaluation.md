@@ -364,7 +364,7 @@
 | case_467 | campaign_03 | cost_per_outcome | PASS | PASS | PASS | PASS | 130 | 0 | All checks passed |
 | case_468 | campaign_26 | net_value | PASS | PASS | PASS | PASS | 155 | 0 | All checks passed |
 | case_469 | campaign_08 | cost_per_outcome | PASS | PASS | PASS | PASS | 155 | 0 | All checks passed |
-| case_470 | campaign_22 | net_value | PASS | PASS | PASS | PASS | 135 | 0 | All checks passed |
+| case_470 | campaign_22 | net_value | PASS | PASS | PASS | PASS | 0 | 135 | All checks passed |
 | case_471 | campaign_07 | cost_per_outcome | PASS | PASS | PASS | PASS | 150 | 0 | All checks passed |
 | case_472 | campaign_11 | net_value | PASS | PASS | PASS | PASS | 125 | 0 | All checks passed |
 | case_473 | campaign_08 | cost_per_outcome | PASS | PASS | PASS | PASS | 77 | 78 | All checks passed |
