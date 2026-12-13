@@ -84,7 +84,16 @@ class VisualInspector:
                     f"Describe only clearly visible creative details in {asset.relative_path} "
                     f"relevant to: {question_context}. Keep it concise."
                 )
-                summary = self._llm.generate_text(prompt, fallback)
+                if asset.media_type == "image" and asset.size_bytes <= 4 * 1024 * 1024:
+                    try:
+                        img_bytes = asset.resolved_path.read_bytes()
+                        ext = asset.resolved_path.suffix.lower()
+                        mime = "image/png" if ext == ".png" else ("image/webp" if ext == ".webp" else "image/jpeg")
+                        summary = self._llm.generate_with_image(prompt, img_bytes, mime, fallback)
+                    except OSError:
+                        summary = fallback
+                else:
+                    summary = self._llm.generate_text(prompt, fallback)
             else:
                 summary = fallback
 

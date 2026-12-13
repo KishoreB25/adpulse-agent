@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date, timedelta
 from typing import Any, Sequence
 
 from adpulse.domain.models import DataStatus, EvidenceBundle
@@ -19,6 +20,27 @@ def _extract_test_cost_usd(question: str) -> float | None:
             total += float(m_fee.group(1))
         return round(total, 2)
     return None
+
+
+def _extract_test_deadline(question: str) -> date | None:
+    """Parse explicit ISO test-result deadline date from question if specified."""
+    m_date = re.search(r"(?:by|before|deadline(?:\s+of)?)\s+(20[0-9]{2}-[0-9]{2}-[0-9]{2})", question, re.I)
+    if m_date:
+        try:
+            return date.fromisoformat(m_date.group(1))
+        except ValueError:
+            return None
+    return None
+
+
+def _extract_test_duration_days(question: str, bundle: EvidenceBundle) -> int:
+    """Parse delivery+reporting duration in days if stated, else infer from secondary window."""
+    days_matches = re.findall(r"([0-9]+)\s*[- ]?day", question, re.I)
+    if days_matches:
+        return sum(int(d) for d in days_matches)
+    if bundle.secondary_reports:
+        return max(s.window_days for s in bundle.secondary_reports) + 1
+    return 7
 
 
 def propose_followup_tests(
@@ -66,5 +88,10 @@ def propose_followup_tests(
         proposal["estimated_cost_usd"] = est_cost
         proposal["available_for_test_usd"] = round(unallocated_budget_usd, 2)
         proposal["fits_budget"] = est_cost <= unallocated_budget_usd + 1e-6
+
+    test_deadline = _extract_test_deadline(req.question)
+    if test_deadline is not None:
+        needed_days = _extract_test_duration_days(req.question, bundle)
+        proposal["fits_deadline"] = (req.as_of + timedelta(days=needed_days)) <= test_deadline
 
     return [proposal]
