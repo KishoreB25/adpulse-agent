@@ -13,3 +13,5 @@ log.txt
 *.zip
 output.csv
 submission-stage/
+.visual_cache/
+.run_checkpoint.jsonl
